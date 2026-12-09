@@ -1,0 +1,11 @@
+{
+  "title": "After-Hours Emergency Lead",
+  "steps": [
+    {"type":"trigger","label":"Inbound call after hours"},
+    {"type":"agent","label":"AI identifies emergency roof leak"},
+    {"type":"agent","label":"Collect name, phone, address"},
+    {"type":"approval","label":"Apply owner escalation rules"},
+    {"type":"connector","label":"Alert technician + text owner"},
+    {"type":"measurement","label":"Track appointment and attributed revenue"}
+  ]
+}

@@ -5,7 +5,7 @@ on:
     branches:
       - recovery/revenue-os-repaired
     paths:
-      - HoviDoughsWay-AI-GitHub-Ready.zip
+      - .recovery/READY
 
 permissions:
   contents: write
@@ -20,22 +20,22 @@ jobs:
           ref: recovery/revenue-os-repaired
           fetch-depth: 0
 
-      - name: Unpack repaired source
+      - name: Reassemble and unpack repaired source
         shell: bash
         run: |
           set -euo pipefail
+          test -d .recovery/parts
+          cat .recovery/parts/part-*.b64 > .recovery/archive.b64
+          base64 --decode .recovery/archive.b64 > .recovery/HoviDoughsWay-AI-GitHub-Ready.zip
+          unzip -tq .recovery/HoviDoughsWay-AI-GitHub-Ready.zip
           rm -rf .recovery_unpack
           mkdir .recovery_unpack
-          unzip -q HoviDoughsWay-AI-GitHub-Ready.zip -d .recovery_unpack
+          unzip -q .recovery/HoviDoughsWay-AI-GitHub-Ready.zip -d .recovery_unpack
           shopt -s dotglob nullglob
           items=(.recovery_unpack/*)
-          if [ "${#items[@]}" -eq 1 ] && [ -d "${items[0]}" ]; then
-            SRC="${items[0]}"
-          else
-            SRC=".recovery_unpack"
-          fi
-          rsync -a --exclude='.git/' --exclude='HoviDoughsWay-AI-GitHub-Ready.zip' "$SRC"/ ./
-          rm -rf .recovery_unpack HoviDoughsWay-AI-GitHub-Ready.zip
+          if [ "${#items[@]}" -eq 1 ] && [ -d "${items[0]}" ]; then SRC="${items[0]}"; else SRC=".recovery_unpack"; fi
+          rsync -a --exclude='.git/' --exclude='.github/workflows/unpack-recovery-zip.yml' "$SRC"/ ./
+          rm -rf .recovery_unpack .recovery
 
       - name: Commit recovered source
         shell: bash

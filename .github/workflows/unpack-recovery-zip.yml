@@ -1,0 +1,55 @@
+name: Unpack Revenue OS Recovery
+
+on:
+  push:
+    branches:
+      - recovery/revenue-os-repaired
+    paths:
+      - HoviDoughsWay-AI-GitHub-Ready.zip
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out recovery branch
+        uses: actions/checkout@v4
+        with:
+          ref: recovery/revenue-os-repaired
+          fetch-depth: 0
+
+      - name: Unpack repaired source
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .recovery_unpack
+          mkdir .recovery_unpack
+          unzip -q HoviDoughsWay-AI-GitHub-Ready.zip -d .recovery_unpack
+          shopt -s dotglob nullglob
+          items=(.recovery_unpack/*)
+          if [ "${#items[@]}" -eq 1 ] && [ -d "${items[0]}" ]; then
+            SRC="${items[0]}"
+          else
+            SRC=".recovery_unpack"
+          fi
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/workflows/unpack-recovery-zip.yml' \
+            --exclude='HoviDoughsWay-AI-GitHub-Ready.zip' \
+            "$SRC"/ ./
+          rm -rf .recovery_unpack HoviDoughsWay-AI-GitHub-Ready.zip
+
+      - name: Commit recovered source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+            exit 0
+          fi
+          git commit -m "Restore repaired HoviDoughsWay AI Revenue OS source"
+          git push origin recovery/revenue-os-repaired

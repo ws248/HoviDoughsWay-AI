@@ -1,6 +1,6 @@
-# HoviDoughsWay AI Revenue OS — Recovery Branch
+# HoviDoughsWay AI Revenue OS — Protected Recovery
 
-Protected landing zone for the Revenue OS recovered from the Replit export.
+This branch is the protected landing zone for the repaired Revenue OS recovered from the Replit export.
 
 Validated before handoff:
 - Backend tests: 84/84 passing
@@ -9,4 +9,4 @@ Validated before handoff:
 - Frontend API variable corrected to `HOVIDOUGHSWAY_API_URL`
 - Replit/cache artifacts excluded from the clean package
 
-Do not merge into `main` until the full recovered source has been reviewed.
+The `main` branch is intentionally untouched until recovery is reviewed.

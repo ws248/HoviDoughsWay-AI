@@ -34,10 +34,7 @@ jobs:
           else
             SRC=".recovery_unpack"
           fi
-          rsync -a \
-            --exclude='.git/' \
-            --exclude='HoviDoughsWay-AI-GitHub-Ready.zip' \
-            "$SRC"/ ./
+          rsync -a --exclude='.git/' --exclude='HoviDoughsWay-AI-GitHub-Ready.zip' "$SRC"/ ./
           rm -rf .recovery_unpack HoviDoughsWay-AI-GitHub-Ready.zip
 
       - name: Commit recovered source

@@ -30,6 +30,29 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const RECOVERY_REDIRECT = "https://hovidoughsway-frontend.onrender.com/?recovery=1";
+const RECOVERY_SESSION_KEY = "hovidoughsway-password-recovery";
+
+function storedRecoveryUser(): string | null {
+  try { return sessionStorage.getItem(RECOVERY_SESSION_KEY); } catch { return null; }
+}
+function storeRecoveryUser(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(RECOVERY_SESSION_KEY, id);
+    else sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+  } catch { /* Storage can be disabled; the recovery session is still verified by Supabase. */ }
+}
+function recoveryReturnRequested() {
+  const url = new URL(window.location.href);
+  return url.searchParams.get("recovery") === "1"
+    || new URLSearchParams(url.hash.slice(1)).get("type") === "recovery";
+}
+function clearRecoveryReturn() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("recovery");
+  url.hash = "";
+  window.history.replaceState(null, "", url.pathname + url.search);
+}
 
 function isOrganizationList(value: unknown): value is {organizations: Organization[]} {
   if (typeof value !== "object" || value === null) return false;
@@ -65,6 +88,8 @@ function SignInPanel({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [recovering, setRecovering] = useState(false);
+  const [recoverySent, setRecoverySent] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,6 +97,17 @@ function SignInPanel({
     setBusy(true);
     setError("");
     try {
+      if (recovering) {
+        const {error: resetError} = await client.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: RECOVERY_REDIRECT,
+        });
+        if (resetError) {
+          setError("The recovery request could not be completed. Please wait and try again.");
+        } else {
+          setRecoverySent(true);
+        }
+        return;
+      }
       const {error: signInError} = await client.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -80,19 +116,31 @@ function SignInPanel({
         setError("Sign-in failed. Check your details or confirm your account has been provisioned.");
       }
     } catch {
-      setError("Sign-in failed. Check your details or confirm your account has been provisioned.");
+      setError(recovering
+        ? "The recovery request could not be completed. Please wait and try again."
+        : "Sign-in failed. Check your details or confirm your account has been provisioned.");
     } finally {
+      setPassword("");
       setBusy(false);
     }
+  }
+
+  function toggleRecovery() {
+    setRecovering((value) => !value);
+    setRecoverySent(false);
+    setPassword("");
+    setError("");
   }
 
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="sign-in-title">
         <p className="auth-eyebrow">HOVIDOUGHSWAY</p>
-        <h1 id="sign-in-title">Sign in</h1>
+        <h1 id="sign-in-title">{recovering ? "Reset your password" : "Sign in"}</h1>
         <p className="muted">
-          Use the account provisioned for your business. This app does not offer public sign-up.
+          {recovering
+            ? "Enter the email associated with your existing account."
+            : "Use the account provisioned for your business. This app does not offer public sign-up."}
         </p>
         <form className="auth-form" onSubmit={handleSubmit}>
           <label className="scanner-field">
@@ -107,7 +155,7 @@ function SignInPanel({
               onChange={(event) => setEmail(event.target.value)}
             />
           </label>
-          <label className="scanner-field">
+          {!recovering && <label className="scanner-field">
             Password
             <input
               type="password"
@@ -117,11 +165,67 @@ function SignInPanel({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
+          </label>}
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          {recoverySent && <p className="muted" role="status">If the address belongs to an existing account, check your inbox (and spam folder) for a password reset email. Open the link in a browser you trust.</p>}
+          <button className="cta auth-submit" type="submit" disabled={busy || !client || (recovering && recoverySent)}>
+            {busy ? (recovering ? "Sending…" : "Signing in…") : (recovering ? "Send reset email" : "Sign in")}
+          </button>
+          <button className="auth-secondary" type="button" disabled={busy} onClick={toggleRecovery}>
+            {recovering ? "Back to sign in" : "Forgot password?"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function RecoveryPanel({client, onFinished}: {
+  client: SupabaseClient;
+  onFinished: () => Promise<void>;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function savePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    if (password.length < 12 || password !== confirm) {
+      setError("Use at least 12 characters and enter the same password twice.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const {error: updateError} = await client.auth.updateUser({password});
+      if (updateError) {
+        setError("Password could not be updated. Request a fresh recovery email if your link has expired.");
+        return;
+      }
+      await onFinished();
+    } catch {
+      setError("The password update could not be completed. Please try again.");
+    } finally {
+      setPassword("");
+      setConfirm("");
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="auth-page">
+      <section className="auth-card" aria-labelledby="recovery-title">
+        <p className="auth-eyebrow">HOVIDOUGHSWAY</p>
+        <h1 id="recovery-title">Choose a new password</h1>
+        <p className="muted">Your recovery link has been verified. Choose a unique password of at least 12 characters.</p>
+        <form className="auth-form" onSubmit={savePassword}>
+          <label className="scanner-field">New password
+            <input type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} />
+          </label>
+          <label className="scanner-field">Confirm new password
+            <input type="password" autoComplete="new-password" minLength={12} maxLength={128} required value={confirm} onChange={(event) => setConfirm(event.target.value)} />
           </label>
           {error && <p className="auth-error" role="alert">{error}</p>}
-          <button className="cta auth-submit" type="submit" disabled={busy || !client}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
+          <button className="cta auth-submit" type="submit" disabled={busy}>{busy ? "Saving…" : "Update password"}</button>
         </form>
       </section>
     </main>
@@ -132,6 +236,8 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [client, setClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [recoveryReturn, setRecoveryReturn] = useState(false);
+  const [recoveryUser, setRecoveryUser] = useState<string | null>(null);
   const [configurationError, setConfigurationError] = useState("");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
@@ -142,6 +248,8 @@ export function AuthProvider({children}: {children: ReactNode}) {
   useEffect(() => {
     let active = true;
     let supabase: SupabaseClient;
+    setRecoveryReturn(recoveryReturnRequested());
+    setRecoveryUser(storedRecoveryUser());
     try {
       supabase = getSupabaseBrowserClient();
       setClient(supabase);
@@ -153,8 +261,17 @@ export function AuthProvider({children}: {children: ReactNode}) {
       return;
     }
 
-    const {data: {subscription}} = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const {data: {subscription}} = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
+      if (event === "PASSWORD_RECOVERY" && nextSession) {
+        storeRecoveryUser(nextSession.user.id);
+        setRecoveryUser(nextSession.user.id);
+        setRecoveryReturn(true);
+      }
+      if (event === "SIGNED_OUT") {
+        storeRecoveryUser(null);
+        setRecoveryUser(null);
+      }
       setSession(nextSession);
       setOrganizationsLoading(Boolean(nextSession));
       setOrganizationId("");
@@ -175,7 +292,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   }, []);
 
   useEffect(() => {
-    if (!client || !session?.access_token) {
+    if (!client || !session?.access_token || recoveryReturn || recoveryUser) {
       setOrganizations([]);
       setOrganizationsLoading(false);
       setOrganizationId("");
@@ -228,7 +345,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
     return () => {
       active = false;
     };
-  }, [client, session?.access_token, organizationAttempt]);
+  }, [client, session?.access_token, organizationAttempt, recoveryReturn, recoveryUser]);
 
   const signOut = useCallback(async () => {
     try {
@@ -241,6 +358,25 @@ export function AuthProvider({children}: {children: ReactNode}) {
       setOrganizationId("");
     }
   }, [client]);
+
+  const finishRecovery = useCallback(async () => {
+    if (!client) return;
+    const {error} = await client.auth.signOut({scope: "local"});
+    if (error) throw new Error("Unable to close recovery session");
+    storeRecoveryUser(null);
+    clearRecoveryReturn();
+    setRecoveryUser(null);
+    setRecoveryReturn(false);
+    setSession(null);
+  }, [client]);
+
+  const cancelRecovery = useCallback(async () => {
+    await signOut();
+    storeRecoveryUser(null);
+    clearRecoveryReturn();
+    setRecoveryUser(null);
+    setRecoveryReturn(false);
+  }, [signOut]);
 
   const effectiveOrganizationId = organizationId
     || (organizations.length === 1 ? organizations[0].id : "");
@@ -281,6 +417,15 @@ export function AuthProvider({children}: {children: ReactNode}) {
     content = <AuthNotice title="Checking session" message="Verifying the saved sign-in session…" />;
   } else if (configurationError) {
     content = <AuthNotice title="Sign-in unavailable" message={configurationError} />;
+  } else if (recoveryReturn || recoveryUser) {
+    content = client && session && recoveryUser === session.user.id
+      ? <RecoveryPanel client={client} onFinished={finishRecovery} />
+      : <main className="auth-page"><section className="auth-card">
+          <p className="auth-eyebrow">HOVIDOUGHSWAY</p>
+          <h1>Verify your recovery link</h1>
+          <p className="muted">If the password reset form does not appear, return to sign in and request a fresh link.</p>
+          <button className="auth-secondary" type="button" onClick={() => void cancelRecovery()}>Back to sign in</button>
+        </section></main>;
   } else if (!session) {
     content = <SignInPanel client={client} />;
   } else if (organizationsLoading) {
